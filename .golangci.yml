@@ -23,14 +23,11 @@ linters:
     - unconvert
     - unparam
     - unused
-
 linters-settings:
   revive:
     rules:
       - name: comment-spacings
       - name: import-shadowing
-
-
 issues:
   exclude-rules:
     - linters: [ lll ]
