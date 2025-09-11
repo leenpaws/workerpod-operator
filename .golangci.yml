@@ -25,13 +25,14 @@ linters:
     - unparam
     - unused
 
-settings:
+linters-settings:
   revive:
     rules:
       - name: comment-spacings
       - name: import-shadowing
 
-exclusions:
+
+issues:
   generated: lax
   rules:
     - linters:
