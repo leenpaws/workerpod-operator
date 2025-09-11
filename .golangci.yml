@@ -31,7 +31,7 @@ linters-settings:
       - name: import-shadowing
 
 
-iissues:
+issues:
   exclude-rules:
     - linters: [ lll ]
       path: "api/"
