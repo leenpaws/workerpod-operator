@@ -4,9 +4,9 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.18.0
-  name: workerpods.orchestration.orchestration.example.com
+  name: workerpods.orchestration.example.com
 spec:
-  group: orchestration.orchestration.example.com
+  group: orchestration.example.com
   names:
     kind: WorkerPod
     listKind: WorkerPodList
