@@ -19,7 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
 
-	orchestrationv1 "github.com/leenpaws/K8s-go-operator/api/v1"
+	orchestrationv1 "github.com/leenpaws/workerpod-operator/api/v1"
 )
 
 var (
