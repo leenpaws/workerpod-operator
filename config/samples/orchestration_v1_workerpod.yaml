@@ -1,9 +1,10 @@
-apiVersion: orchestration.orchestration.example.com/v1
+apiVersion: orchestration.example.com/v1
 kind: WorkerPod
 metadata:
   labels:
     app.kubernetes.io/name: workerpod-operator
     app.kubernetes.io/managed-by: kustomize
-  name: workerpod-sample
+  name: example-workerpod
 spec:
-  # TODO(user): Add fields here
+  replicas: 3
+  image: busybox
