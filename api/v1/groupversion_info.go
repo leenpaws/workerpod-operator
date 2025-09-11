@@ -16,7 +16,7 @@ limitations under the License.
 
 // Package v1 contains API Schema definitions for the orchestration v1 API group.
 // +kubebuilder:object:generate=true
-// +groupName=orchestration.orchestration.example.com
+// +groupName=orchestration.example.com
 package v1
 
 import (
