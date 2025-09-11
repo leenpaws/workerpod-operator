@@ -28,7 +28,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	"github.com/leenpaws/workerpod-operator/test/utils/testutils"
+	"github.com/leenpaws/workerpod-operator/test/testutils"
 )
 
 var (
