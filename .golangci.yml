@@ -1,5 +1,6 @@
+
 run:
-  go: "1.24.5"
+  go: "1.24"
   allow-parallel-runners: true
 
 linters:
@@ -21,16 +22,18 @@ linters:
     - unconvert
     - unparam
     - unused
+
 linters-settings:
   revive:
     rules:
       - name: comment-spacings
       - name: import-shadowing
+
 issues:
   exclude-rules:
-    - linters: [ lll ]
+    - linters: [lll]
       path: "api/"
-    - linters: [ dupl, lll ]
+    - linters: [dupl, lll]
       path: "internal/"
   exclude-dirs:
     - third_party
