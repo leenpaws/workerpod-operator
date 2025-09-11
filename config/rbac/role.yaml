@@ -1,0 +1,32 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: manager-role
+rules:
+- apiGroups:
+  - orchestration.orchestration.example.com
+  resources:
+  - workerpods
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - orchestration.orchestration.example.com
+  resources:
+  - workerpods/finalizers
+  verbs:
+  - update
+- apiGroups:
+  - orchestration.orchestration.example.com
+  resources:
+  - workerpods/status
+  verbs:
+  - get
+  - patch
+  - update
