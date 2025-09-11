@@ -1,6 +1,9 @@
 version: "2"
+
 run:
+  go: "1.24.5"
   allow-parallel-runners: true
+
 linters:
   default: none
   enable:
@@ -21,25 +24,28 @@ linters:
     - unconvert
     - unparam
     - unused
-  settings:
-    revive:
-      rules:
-        - name: comment-spacings
-        - name: import-shadowing
-  exclusions:
-    generated: lax
+
+settings:
+  revive:
     rules:
-      - linters:
-          - lll
-        path: api/*
-      - linters:
-          - dupl
-          - lll
-        path: internal/*
-    paths:
-      - third_party$
-      - builtin$
-      - examples$
+      - name: comment-spacings
+      - name: import-shadowing
+
+exclusions:
+  generated: lax
+  rules:
+    - linters:
+        - lll
+      path: api/*
+    - linters:
+        - dupl
+        - lll
+      path: internal/*
+  paths:
+    - third_party$
+    - builtin$
+    - examples$
+
 formatters:
   enable:
     - gofmt

@@ -1,7 +1,7 @@
 package v1
 
 import (
-metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // WorkerPodSpec defines the desired state of WorkerPod

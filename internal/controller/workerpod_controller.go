@@ -8,9 +8,9 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/resource"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -22,14 +22,12 @@ import (
 	orchestrationv1 "github.com/leenpaws/workerpod-operator/api/v1"
 )
 
-var (
-	podsCreated = prometheus.NewCounterVec(
-		prometheus.CounterOpts{
-			Name: "workerpod_pods_created_total",
-			Help: "Total number of worker pods created",
-		},
-		[]string{"workerpod"},
-	)
+var podsCreated = prometheus.NewCounterVec(
+	prometheus.CounterOpts{
+		Name: "workerpod_pods_created_total",
+		Help: "Total number of worker pods created",
+	},
+	[]string{"workerpod"},
 )
 
 func init() {
@@ -42,147 +40,137 @@ type WorkerPodReconciler struct {
 	Scheme *runtime.Scheme
 }
 
-// +kubebuilder:rbac:groups=orchestration.example.com,resources=workerpods,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=orchestration.example.com,resources=workerpods,verbs=get;list;watch;create;update;patch
+// +kubebuilder:rbac:groups=orchestration.example.com,resources=workerpods,verbs=delete
 // +kubebuilder:rbac:groups=orchestration.example.com,resources=workerpods/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=orchestration.example.com,resources=workerpods/finalizers,verbs=update
-// +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch;create;update;patch
+// +kubebuilder:rbac:groups="",resources=pods,verbs=delete
 // +kubebuilder:rbac:groups="",resources=pods/status,verbs=get
 
+// Reconcile ensures the number of Pods matches the WorkerPod spec.
 func (r *WorkerPodReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	log := log.FromContext(ctx)
+	logger := log.FromContext(ctx)
 
 	// Fetch the WorkerPod instance
 	var workerPod orchestrationv1.WorkerPod
 	if err := r.Get(ctx, req.NamespacedName, &workerPod); err != nil {
 		if apierrors.IsNotFound(err) {
-			log.Info("WorkerPod resource not found. Ignoring since object must be deleted")
+			logger.Info("WorkerPod not found; ignoring deletion")
 			return ctrl.Result{}, nil
 		}
-		log.Error(err, "Failed to get WorkerPod")
+		logger.Error(err, "Failed to get WorkerPod")
 		return ctrl.Result{}, err
 	}
 
-	// Get list of existing pods owned by this WorkerPod
-	existingPods := &corev1.PodList{}
+	// List existing pods owned by this WorkerPod
+	podList := &corev1.PodList{}
 	listOpts := []client.ListOption{
 		client.InNamespace(workerPod.Namespace),
 		client.MatchingLabels(labelsForWorkerPod(workerPod.Name)),
 	}
-
-	if err := r.List(ctx, existingPods, listOpts...); err != nil {
-		log.Error(err, "Failed to list existing pods", "WorkerPod.Namespace", workerPod.Namespace, "WorkerPod.Name", workerPod.Name)
+	if err := r.List(ctx, podList, listOpts...); err != nil {
+		logger.Error(
+			err,
+			"Failed listing pods",
+			"namespace", workerPod.Namespace,
+			"workerPod", workerPod.Name,
+		)
 		return ctrl.Result{}, err
 	}
 
-	// Count running pods
-	runningPods := 0
-	for _, pod := range existingPods.Items {
-		if pod.Status.Phase == corev1.PodRunning || pod.Status.Phase == corev1.PodPending {
-			runningPods++
+	// Count running/pending pods
+	running := 0
+	for _, p := range podList.Items {
+		if p.Status.Phase == corev1.PodRunning || p.Status.Phase == corev1.PodPending {
+			running++
 		}
 	}
 
-	// Reconcile pod count to match desired replicas
-	if int32(runningPods) < workerPod.Spec.Replicas {
-		// Need to create more pods
-		podsToCreate := int(workerPod.Spec.Replicas) - runningPods
-		log.Info("Creating pods", "count", podsToCreate)
-
-		for i := 0; i < podsToCreate; i++ {
+	// Scale up
+	if int32(running) < workerPod.Spec.Replicas {
+		toCreate := int(workerPod.Spec.Replicas) - running
+		logger.Info("Scaling up pods", "count", toCreate)
+		for i := 0; i < toCreate; i++ {
 			pod := r.podForWorkerPod(&workerPod)
-
-			// Set WorkerPod as owner of the pod for garbage collection
 			if err := controllerutil.SetControllerReference(&workerPod, pod, r.Scheme); err != nil {
-				log.Error(err, "Failed to set owner reference on pod")
+				logger.Error(err, "Failed setting owner reference")
 				return ctrl.Result{}, err
 			}
-
 			if err := r.Create(ctx, pod); err != nil {
-				log.Error(err, "Failed to create pod")
+				logger.Error(err, "Failed to create pod")
 				return ctrl.Result{}, err
 			}
-			log.Info("Created pod", "Pod.Name", pod.Name)
+			logger.Info("Created pod", "pod", pod.Name)
 		}
-		podsCreated.WithLabelValues(workerPod.Name).Add(float64(podsToCreate))
+		podsCreated.WithLabelValues(workerPod.Name).Add(float64(toCreate))
 
-	} else if int32(runningPods) > workerPod.Spec.Replicas {
-		// Need to delete excess pods
-		podsToDelete := runningPods - int(workerPod.Spec.Replicas)
-		log.Info("Deleting excess pods", "count", podsToDelete)
-
-		// Sort pods to delete oldest/failed first
-		sort.Slice(existingPods.Items, func(i, j int) bool {
-			a, b := &existingPods.Items[i], &existingPods.Items[j]
-			// Delete failed pods first
+		// Scale down
+	} else if int32(running) > workerPod.Spec.Replicas {
+		toDelete := running - int(workerPod.Spec.Replicas)
+		logger.Info("Scaling down pods", "count", toDelete)
+		sort.Slice(podList.Items, func(i, j int) bool {
+			a, b := &podList.Items[i], &podList.Items[j]
 			if a.Status.Phase == corev1.PodFailed && b.Status.Phase != corev1.PodFailed {
 				return true
 			}
 			if b.Status.Phase == corev1.PodFailed && a.Status.Phase != corev1.PodFailed {
 				return false
 			}
-			// Then delete older pods
 			return a.CreationTimestamp.Before(&b.CreationTimestamp)
 		})
-
-		for i := 0; i < podsToDelete && i < len(existingPods.Items); i++ {
-			pod := &existingPods.Items[i]
-			if err := r.Delete(ctx, pod); err != nil {
-				log.Error(err, "Failed to delete pod", "Pod.Name", pod.Name)
+		for i := 0; i < toDelete && i < len(podList.Items); i++ {
+			p := &podList.Items[i]
+			if err := r.Delete(ctx, p); err != nil {
+				logger.Error(err, "Failed to delete pod", "pod", p.Name)
 				return ctrl.Result{}, err
 			}
-			log.Info("Deleted pod", "Pod.Name", pod.Name)
+			logger.Info("Deleted pod", "pod", p.Name)
 		}
 	}
 
-	// Update status
-	workerPod.Status.AvailableReplicas = int32(runningPods)
-
-	// Update condition
-	readyCondition := metav1.Condition{
+	// Update status and condition
+	workerPod.Status.AvailableReplicas = int32(running)
+	cond := metav1.Condition{
 		Type:               "Ready",
 		ObservedGeneration: workerPod.Generation,
 		LastTransitionTime: metav1.Now(),
 	}
-
-	if runningPods == int(workerPod.Spec.Replicas) {
-		readyCondition.Status = metav1.ConditionTrue
-		readyCondition.Reason = "PodsReady"
-		readyCondition.Message = fmt.Sprintf("All %d pods are running", runningPods)
-	} else if runningPods < int(workerPod.Spec.Replicas) {
-		readyCondition.Status = metav1.ConditionFalse
-		readyCondition.Reason = "PodsScalingUp"
-		readyCondition.Message = fmt.Sprintf("Scaling up: %d/%d pods ready", runningPods, workerPod.Spec.Replicas)
-	} else {
-		readyCondition.Status = metav1.ConditionFalse
-		readyCondition.Reason = "PodsScalingDown"
-		readyCondition.Message = fmt.Sprintf("Scaling down: %d/%d pods ready", runningPods, workerPod.Spec.Replicas)
+	switch {
+	case running == int(workerPod.Spec.Replicas):
+		cond.Status = metav1.ConditionTrue
+		cond.Reason = "PodsReady"
+		cond.Message = fmt.Sprintf("All %d pods are running", running)
+	case running < int(workerPod.Spec.Replicas):
+		cond.Status = metav1.ConditionFalse
+		cond.Reason = "ScalingUp"
+		cond.Message = fmt.Sprintf("Scaling up: %d/%d ready", running, workerPod.Spec.Replicas)
+	default:
+		cond.Status = metav1.ConditionFalse
+		cond.Reason = "ScalingDown"
+		cond.Message = fmt.Sprintf("Scaling down: %d/%d ready", running, workerPod.Spec.Replicas)
 	}
-
-	meta.SetStatusCondition(&workerPod.Status.Conditions, readyCondition)
+	meta.SetStatusCondition(&workerPod.Status.Conditions, cond)
 
 	if err := r.Status().Update(ctx, &workerPod); err != nil {
-		log.Error(err, "Failed to update WorkerPod status")
+		logger.Error(err, "Failed to update status")
 		return ctrl.Result{}, err
 	}
 
-	// Improved requeue strategy
-	if runningPods != int(workerPod.Spec.Replicas) {
-		// Requeue faster when scaling
-		return ctrl.Result{RequeueAfter: time.Second * 10}, nil
+	// Requeue strategy
+	if running != int(workerPod.Spec.Replicas) {
+		return ctrl.Result{RequeueAfter: 10 * time.Second}, nil
 	}
-	// Normal operation - check less frequently
-	return ctrl.Result{RequeueAfter: time.Minute * 2}, nil
+	return ctrl.Result{RequeueAfter: 2 * time.Minute}, nil
 }
 
-// podForWorkerPod returns a pod with the same name/namespace as the cr
+// podForWorkerPod returns a Pod object for the given WorkerPod
 func (r *WorkerPodReconciler) podForWorkerPod(wp *orchestrationv1.WorkerPod) *corev1.Pod {
-	labels := labelsForWorkerPod(wp.Name)
-
-	pod := &corev1.Pod{
+	return &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			GenerateName: wp.Name + "-",
 			Namespace:    wp.Namespace,
-			Labels:       labels,
+			Labels:       labelsForWorkerPod(wp.Name),
 		},
 		Spec: corev1.PodSpec{
 			Containers: []corev1.Container{{
@@ -203,19 +191,14 @@ func (r *WorkerPodReconciler) podForWorkerPod(wp *orchestrationv1.WorkerPod) *co
 			RestartPolicy: corev1.RestartPolicyAlways,
 		},
 	}
-
-	return pod
 }
 
-// labelsForWorkerPod returns the labels for selecting the resources belonging to the given WorkerPod CR name
+// labelsForWorkerPod returns labels for selecting resources of a WorkerPod
 func labelsForWorkerPod(name string) map[string]string {
-	return map[string]string{
-		"app":       "worker",
-		"workerpod": name,
-	}
+	return map[string]string{"app": "worker", "workerpod": name}
 }
 
-// SetupWithManager sets up the controller with the Manager
+// SetupWithManager registers the reconciler with the Manager
 func (r *WorkerPodReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&orchestrationv1.WorkerPod{}).

@@ -4,8 +4,12 @@ import (
 	"context"
 	"time"
 
+	// revive:disable:dot-imports
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+
+	// revive:enable:dot-imports
+
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -44,17 +48,17 @@ var _ = Describe("WorkerPod Controller", func() {
 			// Wait for reconciliation
 			Eventually(func() int32 {
 				key := types.NamespacedName{Name: "test-workerpod", Namespace: "default"}
-				if err := k8sClient.Get(ctx, key, workerPod); err != nil {
-					return 0
-				}
+				err := k8sClient.Get(ctx, key, workerPod)
+				Expect(err).NotTo(HaveOccurred())
 				return workerPod.Status.AvailableReplicas
 			}, timeout, interval).Should(Equal(int32(2)))
 
 			// Verify pods are created
 			podList := &corev1.PodList{}
 			Eventually(func() int {
-				k8sClient.List(ctx, podList, client.InNamespace("default"),
+				err := k8sClient.List(ctx, podList, client.InNamespace("default"),
 					client.MatchingLabels{"workerpod": "test-workerpod"})
+				Expect(err).NotTo(HaveOccurred())
 				return len(podList.Items)
 			}, timeout, interval).Should(Equal(2))
 		})
@@ -78,7 +82,8 @@ var _ = Describe("WorkerPod Controller", func() {
 			// Wait for initial pod
 			Eventually(func() int32 {
 				key := types.NamespacedName{Name: "scale-test-workerpod", Namespace: "default"}
-				k8sClient.Get(ctx, key, workerPod)
+				err := k8sClient.Get(ctx, key, workerPod)
+				Expect(err).NotTo(HaveOccurred())
 				return workerPod.Status.AvailableReplicas
 			}, timeout, interval).Should(Equal(int32(1)))
 
@@ -89,7 +94,8 @@ var _ = Describe("WorkerPod Controller", func() {
 			// Verify scaling up
 			Eventually(func() int32 {
 				key := types.NamespacedName{Name: "scale-test-workerpod", Namespace: "default"}
-				k8sClient.Get(ctx, key, workerPod)
+				err := k8sClient.Get(ctx, key, workerPod)
+				Expect(err).NotTo(HaveOccurred())
 				return workerPod.Status.AvailableReplicas
 			}, timeout, interval).Should(Equal(int32(3)))
 		})
@@ -113,14 +119,16 @@ var _ = Describe("WorkerPod Controller", func() {
 			// Wait for pods to be created
 			Eventually(func() int32 {
 				key := types.NamespacedName{Name: "fault-test-workerpod", Namespace: "default"}
-				k8sClient.Get(ctx, key, workerPod)
+				err := k8sClient.Get(ctx, key, workerPod)
+				Expect(err).NotTo(HaveOccurred())
 				return workerPod.Status.AvailableReplicas
 			}, timeout, interval).Should(Equal(int32(2)))
 
 			// Delete one pod to simulate failure
 			podList := &corev1.PodList{}
-			k8sClient.List(ctx, podList, client.InNamespace("default"),
+			err := k8sClient.List(ctx, podList, client.InNamespace("default"),
 				client.MatchingLabels{"workerpod": "fault-test-workerpod"})
+			Expect(err).NotTo(HaveOccurred())
 
 			if len(podList.Items) > 0 {
 				Expect(k8sClient.Delete(ctx, &podList.Items[0])).Should(Succeed())
@@ -129,7 +137,8 @@ var _ = Describe("WorkerPod Controller", func() {
 			// Verify pod is recreated
 			Eventually(func() int32 {
 				key := types.NamespacedName{Name: "fault-test-workerpod", Namespace: "default"}
-				k8sClient.Get(ctx, key, workerPod)
+				err := k8sClient.Get(ctx, key, workerPod)
+				Expect(err).NotTo(HaveOccurred())
 				return workerPod.Status.AvailableReplicas
 			}, timeout, interval).Should(Equal(int32(2)))
 		})
