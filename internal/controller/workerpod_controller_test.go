@@ -19,7 +19,7 @@ var _ = Describe("WorkerPod Controller", func() {
 		timeout  = time.Second * 10
 		interval = time.Millisecond * 250
 	)
-	
+
 	Context("When creating a WorkerPod", func() {
 		It("Should create the specified number of pods", func() {
 			ctx := context.Background()
