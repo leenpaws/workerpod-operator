@@ -17,7 +17,15 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Run linter
-        uses: golangci/golangci-lint-action@v8
-        with:
-          version: v2.3.0
+      - name: Install golangci-lint v1.64.8
+        run: |
+          curl -sSfL \
+            https://github.com/golangci/golangci-lint/releases/download/v1.64.8/golangci-lint-1.64.8-linux-amd64.tar.gz \
+            | tar -xz --strip-components=1 -C "$(go env GOPATH)/bin" \
+              golangci-lint-1.64.8-linux-amd64/golangci-lint
+
+      - name: Verify golangci-lint config
+        run: golangci-lint config verify
+
+      - name: Run linters
+        run: golangci-lint run
