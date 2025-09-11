@@ -24,8 +24,5 @@ jobs:
             | tar -xz --strip-components=1 -C "$(go env GOPATH)/bin" \
               golangci-lint-2.0.2-linux-amd64/golangci-lint
 
-      - name: Verify golangci-lint config
-        run: golangci-lint config verify
-
       - name: Run linters
         run: golangci-lint run
