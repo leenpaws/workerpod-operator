@@ -11,10 +11,22 @@ spec:
     kind: WorkerPod
     listKind: WorkerPodList
     plural: workerpods
+    shortNames:
+    - wp
     singular: workerpod
   scope: Namespaced
   versions:
-  - name: v1
+  - additionalPrinterColumns:
+    - jsonPath: .spec.replicas
+      name: Replicas
+      type: integer
+    - jsonPath: .status.availableReplicas
+      name: Available
+      type: integer
+    - jsonPath: .spec.image
+      name: Image
+      type: string
+    name: v1
     schema:
       openAPIV3Schema:
         description: WorkerPod is the Schema for the workerpods API
@@ -37,27 +49,30 @@ spec:
           metadata:
             type: object
           spec:
-            description: spec defines the desired state of WorkerPod
+            description: WorkerPodSpec defines the desired state of WorkerPod
             properties:
-              foo:
-                description: foo is an example field of WorkerPod. Edit workerpod_types.go
-                  to remove/update
+              image:
+                description: Container image for worker pods
                 type: string
+              replicas:
+                description: Number of worker pods to maintain
+                format: int32
+                maximum: 100
+                minimum: 0
+                type: integer
+            required:
+            - image
+            - replicas
             type: object
           status:
-            description: status defines the observed state of WorkerPod
+            description: WorkerPodStatus defines the observed state of WorkerPod
             properties:
+              availableReplicas:
+                description: Number of pods currently available
+                format: int32
+                type: integer
               conditions:
-                description: |-
-                  conditions represent the current state of the WorkerPod resource.
-                  Each condition has a unique type and reflects the status of a specific aspect of the resource.
-
-                  Standard condition types include:
-                  - "Available": the resource is fully functional
-                  - "Progressing": the resource is being created or updated
-                  - "Degraded": the resource failed to reach or maintain its desired state
-
-                  The status of each condition is one of True, False, or Unknown.
+                description: Conditions represent the latest available observations
                 items:
                   description: Condition contains details for one aspect of the current
                     state of this API Resource.
@@ -113,12 +128,7 @@ spec:
                   - type
                   type: object
                 type: array
-                x-kubernetes-list-map-keys:
-                - type
-                x-kubernetes-list-type: map
             type: object
-        required:
-        - spec
         type: object
     served: true
     storage: true
