@@ -1,84 +1,137 @@
-/*
-Copyright 2025.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-*/
-
-package controller
+package controllers
 
 import (
 	"context"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/reconcile"
-
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	orchestrationv1 "github.com/leenpaws/workerpod-operator/api/v1"
 )
 
 var _ = Describe("WorkerPod Controller", func() {
-	Context("When reconciling a resource", func() {
-		const resourceName = "test-resource"
+	const (
+		timeout  = time.Second * 10
+		interval = time.Millisecond * 250
+	)
+	
+	Context("When creating a WorkerPod", func() {
+		It("Should create the specified number of pods", func() {
+			ctx := context.Background()
 
-		ctx := context.Background()
+			workerPod := &orchestrationv1.WorkerPod{
+				TypeMeta: metav1.TypeMeta{
+					APIVersion: "orchestration.example.com/v1",
+					Kind:       "WorkerPod",
+				},
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "test-workerpod",
+					Namespace: "default",
+				},
+				Spec: orchestrationv1.WorkerPodSpec{
+					Replicas: 2,
+					Image:    "busybox",
+				},
+			}
 
-		typeNamespacedName := types.NamespacedName{
-			Name:      resourceName,
-			Namespace: "default", // TODO(user):Modify as needed
-		}
-		workerpod := &orchestrationv1.WorkerPod{}
+			Expect(k8sClient.Create(ctx, workerPod)).Should(Succeed())
 
-		BeforeEach(func() {
-			By("creating the custom resource for the Kind WorkerPod")
-			err := k8sClient.Get(ctx, typeNamespacedName, workerpod)
-			if err != nil && errors.IsNotFound(err) {
-				resource := &orchestrationv1.WorkerPod{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      resourceName,
-						Namespace: "default",
-					},
-					// TODO(user): Specify other spec details if needed.
+			// Wait for reconciliation
+			Eventually(func() int32 {
+				key := types.NamespacedName{Name: "test-workerpod", Namespace: "default"}
+				if err := k8sClient.Get(ctx, key, workerPod); err != nil {
+					return 0
 				}
-				Expect(k8sClient.Create(ctx, resource)).To(Succeed())
-			}
+				return workerPod.Status.AvailableReplicas
+			}, timeout, interval).Should(Equal(int32(2)))
+
+			// Verify pods are created
+			podList := &corev1.PodList{}
+			Eventually(func() int {
+				k8sClient.List(ctx, podList, client.InNamespace("default"),
+					client.MatchingLabels{"workerpod": "test-workerpod"})
+				return len(podList.Items)
+			}, timeout, interval).Should(Equal(2))
 		})
 
-		AfterEach(func() {
-			// TODO(user): Cleanup logic after each test, like removing the resource instance.
-			resource := &orchestrationv1.WorkerPod{}
-			err := k8sClient.Get(ctx, typeNamespacedName, resource)
-			Expect(err).NotTo(HaveOccurred())
+		It("Should scale up when replicas increase", func() {
+			ctx := context.Background()
 
-			By("Cleanup the specific resource instance WorkerPod")
-			Expect(k8sClient.Delete(ctx, resource)).To(Succeed())
-		})
-		It("should successfully reconcile the resource", func() {
-			By("Reconciling the created resource")
-			controllerReconciler := &WorkerPodReconciler{
-				Client: k8sClient,
-				Scheme: k8sClient.Scheme(),
+			workerPod := &orchestrationv1.WorkerPod{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "scale-test-workerpod",
+					Namespace: "default",
+				},
+				Spec: orchestrationv1.WorkerPodSpec{
+					Replicas: 1,
+					Image:    "busybox",
+				},
 			}
 
-			_, err := controllerReconciler.Reconcile(ctx, reconcile.Request{
-				NamespacedName: typeNamespacedName,
-			})
-			Expect(err).NotTo(HaveOccurred())
-			// TODO(user): Add more specific assertions depending on your controller's reconciliation logic.
-			// Example: If you expect a certain status condition after reconciliation, verify it here.
+			Expect(k8sClient.Create(ctx, workerPod)).Should(Succeed())
+
+			// Wait for initial pod
+			Eventually(func() int32 {
+				key := types.NamespacedName{Name: "scale-test-workerpod", Namespace: "default"}
+				k8sClient.Get(ctx, key, workerPod)
+				return workerPod.Status.AvailableReplicas
+			}, timeout, interval).Should(Equal(int32(1)))
+
+			// Scale up to 3 replicas
+			workerPod.Spec.Replicas = 3
+			Expect(k8sClient.Update(ctx, workerPod)).Should(Succeed())
+
+			// Verify scaling up
+			Eventually(func() int32 {
+				key := types.NamespacedName{Name: "scale-test-workerpod", Namespace: "default"}
+				k8sClient.Get(ctx, key, workerPod)
+				return workerPod.Status.AvailableReplicas
+			}, timeout, interval).Should(Equal(int32(3)))
+		})
+
+		It("Should recreate failed pods", func() {
+			ctx := context.Background()
+
+			workerPod := &orchestrationv1.WorkerPod{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "fault-test-workerpod",
+					Namespace: "default",
+				},
+				Spec: orchestrationv1.WorkerPodSpec{
+					Replicas: 2,
+					Image:    "busybox",
+				},
+			}
+
+			Expect(k8sClient.Create(ctx, workerPod)).Should(Succeed())
+
+			// Wait for pods to be created
+			Eventually(func() int32 {
+				key := types.NamespacedName{Name: "fault-test-workerpod", Namespace: "default"}
+				k8sClient.Get(ctx, key, workerPod)
+				return workerPod.Status.AvailableReplicas
+			}, timeout, interval).Should(Equal(int32(2)))
+
+			// Delete one pod to simulate failure
+			podList := &corev1.PodList{}
+			k8sClient.List(ctx, podList, client.InNamespace("default"),
+				client.MatchingLabels{"workerpod": "fault-test-workerpod"})
+
+			if len(podList.Items) > 0 {
+				Expect(k8sClient.Delete(ctx, &podList.Items[0])).Should(Succeed())
+			}
+
+			// Verify pod is recreated
+			Eventually(func() int32 {
+				key := types.NamespacedName{Name: "fault-test-workerpod", Namespace: "default"}
+				k8sClient.Get(ctx, key, workerPod)
+				return workerPod.Status.AvailableReplicas
+			}, timeout, interval).Should(Equal(int32(2)))
 		})
 	})
 })
